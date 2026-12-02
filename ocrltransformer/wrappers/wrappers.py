@@ -200,7 +200,10 @@ class RandomCropWrapper(RandomCrop, ObservationWrapper):
         for obj in self.env.objects:
             if not (obj is None or "NoObject" in obj.category):
                 o = copy(obj)
-                o.xy = (obj.x - self.offset_x + self.pads[0], obj.y - self.offset_y + self.pads[1])
+                shift_x, shift_y = self.pads[0] - self.offset_x, self.pads[1] - self.offset_y
+                o.xy = (obj.x + shift_x, obj.y + shift_y)
+                # shift the previous position too, otherwise the velocity (xy - prev_xy) contains the offset
+                o.prev_xy = (obj.prev_x + shift_x, obj.prev_y + shift_y)
                 self.objects.append(o)
 
         return self.obs(new_obs.moveaxis(0, -1).numpy())
