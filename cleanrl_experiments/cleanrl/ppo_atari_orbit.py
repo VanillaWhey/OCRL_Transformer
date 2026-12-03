@@ -51,6 +51,7 @@ eval_dir = os.path.join(Path(__file__).parent.parent, "cleanrl_utils/evals/")
 sys.path.insert(1, eval_dir)
 
 from cleanrl_experiments.atari import EgoCentricWrapper
+from cleanrl_experiments.cleanrl.set_architectures import GNNStack, DeepSetsStack, masked_pool
 
 
 warnings.filterwarnings("ignore", category=DeprecationWarning)
@@ -146,6 +147,18 @@ class Args:
     """masking away padding objects for batching purpose"""
     dropout: float = 0.0
     """dropout probability in the transformer layers"""
+    model: Literal["transformer", "gnn", "deepsets"] = "transformer"
+    """the set layers between encoder and pooling (the rebuttal's GNN and Deep Sets, see set_architectures.py)"""
+    encoder_dims: tuple[int, ...] = ()
+    """hidden sizes of an MLP encoder before the set layers (default: a single linear layer)"""
+    gnn_pooling_type: str = "mean"
+    """GNN: aggregation of the messages ('mean', 'max', 'sum')"""
+    num_edge_layers: int = 2
+    """GNN: layers of the edge (message) MLP"""
+    num_node_layers: int = 2
+    """GNN: layers of the node (update) MLP"""
+    ds_pooling_type: str = "mean"
+    """Deep Sets: pooling inside the equivariant layers"""
 
     # Wrapper
     player_name: str = ""
@@ -230,12 +243,33 @@ class PPOAgent(nn.Module):
             raise NotImplementedError
 
 
-        self.encoder = nn.Linear(dims[1], emb_dim, device=device)
+        encoder_dims = getattr(args, "encoder_dims", ())
+        if encoder_dims:  # MLP encoder (Deep Sets' phi), as in the Atari set-based agents
+            self.encoder = nn.Sequential()
+            in_dim = dims[1]
+            for out_dim in encoder_dims:
+                self.encoder.append(nn.Linear(in_dim, out_dim, device=device))
+                self.encoder.append(nn.ReLU())
+                in_dim = out_dim
+            self.encoder.append(nn.Linear(in_dim, emb_dim, device=device))
+        else:  # single linear layer, as in the paper's ORBiT / OCT (keeps the checkpoints' parameter names)
+            self.encoder = nn.Linear(dims[1], emb_dim, device=device)
         self.transformer = TransformerEncoder(encoder_layer, num_blocks)
         self.network = nn.Sequential()
         for _ in range(args.num_post_layers):
             self.network.append(nn.Linear(emb_dim, emb_dim, device=device))
             self.network.append(nn.ReLU())
+
+        # set-based alternatives (rebuttal): swap the transformer blocks, keep encoder, pooling and heads
+        self.model = getattr(args, "model", "transformer")
+        if self.model == "gnn":
+            self.transformer = GNNStack(emb_dim, num_blocks, args.num_edge_layers, args.num_node_layers,
+                                        args.gnn_pooling_type, device)
+        elif self.model == "deepsets":
+            self.transformer = DeepSetsStack(emb_dim, num_blocks, args.ds_pooling_type, device)
+            self.forward = self.deepsets_forward
+        elif self.model != "transformer":
+            raise NotImplementedError(self.model)
 
         self.discrete = isinstance(envs.action_space, gym.spaces.Discrete)
         if self.discrete:
@@ -255,6 +289,13 @@ class PPOAgent(nn.Module):
 
         x = self.network(self.transformer(self.encoder(x), src_key_padding_mask=~mask))
         return self.pooling(x, mask)
+
+    def deepsets_forward(self, x):
+        # phi (encoder + equivariant blocks) -> pool over real objects -> rho (post layers), as on Atari
+        keep = x[..., :self.num_object_types].sum(dim=-1, dtype=bool)
+        keep[(~keep).all(-1)] = True  # no objects: treat all slots as real, like the transformer
+        keep = keep.unsqueeze(-1)
+        return self.network(masked_pool(self.transformer(self.encoder(x), keep), keep, args.pooling_type))
 
 
     def get_value(self, x):
