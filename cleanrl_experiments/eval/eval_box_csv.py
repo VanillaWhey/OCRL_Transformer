@@ -5,7 +5,7 @@ For every finished run trained on tag/box-v0, the latest model artifact is downl
 
     project, run_id, run_name, model, frame, seed, n_distractors, n_landmarks, episode, catches, random, chase
 
-model is ORBiT or PPObj, frame the reference frame (abs, agent, goal, distractor, landmark), catches the catches
+model is ORBiT, GNN, DeepSets or PPObj, frame the reference frame (abs, agent, goal, distractor, landmark), catches the catches
 in that episode, and random / chase the mean catches per episode of the reference policies in the same setting
 (from tag/baselines.json), so that score = (catches - random) / (chase - random). Every combination of -d
 (distractors) and -l (landmarks) is evaluated; both default to the training numbers. Settings already in the CSV
@@ -106,7 +106,9 @@ if __name__ == '__main__':
                 rtpt.step()
                 continue
             agent, world, condition, n_train, fixed_objects = load_agent(model_path, args.device)
-            model = "PPObj" if fixed_objects else "ORBiT"
+            # transformer (ORBiT / OCT), or the rebuttal's set-based models (ppo_atari_orbit.py --model gnn / deepsets)
+            model = "PPObj" if fixed_objects else {"gnn": "GNN", "deepsets": "DeepSets"}.get(
+                getattr(agent, "model", "transformer"), "ORBiT")
             frame = condition.split("_")[0]  # abs, agent, goal, distractor, landmark
             seed = torch.load(model_path, map_location="cpu", weights_only=False)["args"]["seed"]
 

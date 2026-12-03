@@ -35,6 +35,9 @@ ROWS = [
 ]
 # (column header, model, frame: None = the row's ORCA frame, "abs" = absolute coordinates)
 COLUMNS = [("ORBiT", "ORBiT", None), ("PPObj", "PPObj", None), ("OCT", "ORBiT", "abs"), ("PPObj", "PPObj", "abs")]
+# --set-based (rebuttal): the transformer next to the GNN and Deep Sets (ppo_atari_orbit.py --model gnn / deepsets)
+SET_BASED_COLUMNS = [("ORBiT", "ORBiT", None), ("GNN", "GNN", None), ("Deep Sets", "DeepSets", None),
+                     ("OCT", "ORBiT", "abs"), ("GNN", "GNN", "abs"), ("Deep Sets", "DeepSets", "abs")]
 
 
 def cell_values(df, model, frame, n, landmarks, metric):
@@ -56,14 +59,17 @@ def main():
     parser.add_argument("--level", choices=["run", "episode"], default="run",
                         help="IQM over the per-seed means, or over all episodes of all seeds")
     parser.add_argument("--reps", type=int, default=50_000, help="bootstrap repetitions")
+    parser.add_argument("--set-based", action="store_true", dest="set_based",
+                        help="columns ORBiT / GNN / Deep Sets instead of ORBiT / PPObj (ORCA and absolute)")
     args = parser.parse_args()
+    columns = SET_BASED_COLUMNS if args.set_based else COLUMNS
 
     df = pd.read_csv(args.csv)
     if "n_landmarks" not in df:  # CSV from before landmarks could be varied
         df["n_landmarks"] = 2
     cells, matrices = {}, {}
     for r, (_, n, landmarks, orca_frame, ppobj_ok, abs_ok) in enumerate(ROWS):
-        for c, (_, model, frame) in enumerate(COLUMNS):
+        for c, (_, model, frame) in enumerate(columns):
             if (model == "PPObj" and not ppobj_ok) or (frame == "abs" and not abs_ok):
                 continue
             m = cell_values(df, model, frame or orca_frame, n, landmarks, args.metric)
@@ -79,13 +85,13 @@ def main():
     fmt = lambda v: f"{v:.{digits}f}"  # noqa: E731
 
     # readable table
-    header = ["Configuration"] + [f"{'ORCA' if f is None else 'Abs'} {h}" for h, _, f in COLUMNS]
-    widths = [32] + [22] * len(COLUMNS)
+    header = ["Configuration"] + [f"{'ORCA' if f is None else 'Abs'} {h}" for h, _, f in columns]
+    widths = [32] + [22] * len(columns)
     print(f"{args.metric} IQM [95% CI], level={args.level}, seeds per cell in ()")
     print("".join(h.ljust(w) for h, w in zip(header, widths)))
     for r, (label, *_rest) in enumerate(ROWS):
         row = [label]
-        for c in range(len(COLUMNS)):
+        for c in range(len(columns)):
             if (r, c) in cells:
                 v, lo, hi, n = cells[(r, c)]
                 row.append(f"{fmt(v)} [{fmt(lo)}, {fmt(hi)}] ({n})")
@@ -97,7 +103,7 @@ def main():
     print("\n% LaTeX rows")
     for r, (label, *_rest) in enumerate(ROWS):
         entries = []
-        for c in range(len(COLUMNS)):
+        for c in range(len(columns)):
             if (r, c) in cells:
                 v, lo, hi, _ = cells[(r, c)]
                 entries.append(f"{fmt(v)}\\,{{\\scriptsize[{fmt(lo)}, {fmt(hi)}]}}")
