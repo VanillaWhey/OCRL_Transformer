@@ -4,6 +4,9 @@
 # (GNN d128 b3, Deep Sets d128 b0 p1 with a 128-128 encoder). Runs alternate between the GPUs in $GPUS.
 #   GPUS="6 7" sh cleanrl_experiments/run_tag_setbased.sh
 GPUS=${GPUS:-"6 7"}
+# W&B's system monitor (nvidia_gpu_stats) used 7-8 cores and 261 threads per run on the DGX (20 runs: load > 700);
+# disable it (WANDB__DISABLE_STATS: wandb <= 0.18, WANDB_X_DISABLE_STATS: newer versions)
+export WANDB__DISABLE_STATS=true WANDB_X_DISABLE_STATS=true
 LOG_DIR=${LOG_DIR:-./logs_tag_setbased}
 mkdir -p "$LOG_DIR"
 
