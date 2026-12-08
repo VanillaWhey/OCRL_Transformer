@@ -422,6 +422,52 @@ class VecKinematicFrame(_VecObsWrapper):
                               axis=-1).astype(np.float32)
 
 
+class VecComovingFrame(_VecObsWrapper):
+    """Inertial frame of the object ``anchor_id`` without rotation, i.e. ORCA as on Atari (EgoCentricWrapper with
+    relative velocities): the frame moves with the anchor but keeps the world's axes (a Galilean change of frame).
+    For every object, with r = shortest wrapped displacement from the anchor:
+        position  r'      = r                                  (world axes)
+        velocity  v'      = v_vec - v_vec_anchor               (world axes, v_vec = v (cos theta, sin theta))
+        heading   theta'  = theta                              (rotational properties stay untouched)
+        turn rate omega'  = omega
+    The anchor's row becomes (one-hot, 0, 0, theta_anchor, 0, 0, omega_anchor): unlike on Atari (--zero-player)
+    it keeps its heading and turn rate, since the agent steers by turning and the heading is not encoded anywhere
+    else without the rotation. A relative velocity is no longer aligned with the heading, so the rows become
+    [one-hot, x, y, theta, vx, vy, omega], the column layout of KinematicFrame (KinematicFrame.X ... .OMEGA)."""
+
+    def __init__(self, env, anchor_id: int):
+        super().__init__(env)
+        self.anchor_id = anchor_id
+        self.world_size = L = env.unwrapped.world_size
+        base = env.single_observation_space
+        n = base.shape[0]
+        self.periodic = periodic = getattr(env.unwrapped, "periodic", True)
+        self.r_max = r = L / 2 if periodic else L  # translation only: per-axis bound as in AnchorFrame(rotate=False)
+        self.v_max = u = 2 * float(base.high[:, V].max())  # |v'| <= |v| + |v_anchor|
+        w = float(np.abs(base.high[:, OMEGA]).max())
+        low = np.array([0.0] * N_CATEGORIES + [-r, -r, -math.pi, -u, -u, -w], dtype=np.float32)
+        high = np.array([1.0] * N_CATEGORIES + [r, r, math.pi, u, u, w], dtype=np.float32)
+        self.single_observation_space = spaces.Box(np.tile(low, (n, 1)), np.tile(high, (n, 1)), dtype=np.float32)
+        self.observation_space = batch_space(self.single_observation_space, env.num_envs)
+        periods = list(env.feature_periods)
+        p = L if periodic else 0.0  # unrotated displacements stay periodic on the torus
+        self.feature_periods = periods[:N_CATEGORIES] + [p, p, periods[THETA], 0.0, 0.0, periods[OMEGA]]
+
+    def transform(self, obs):
+        L = self.world_size
+        obs = obs.astype(np.float64)
+        a = obs[:, self.anchor_id]
+        rx = _disp(obs[..., X] - a[:, None, X], L, self.periodic)
+        ry = _disp(obs[..., Y] - a[:, None, Y], L, self.periodic)
+        vx = obs[..., V] * np.cos(obs[..., THETA]) - a[:, None, V] * np.cos(a[:, None, THETA])
+        vy = obs[..., V] * np.sin(obs[..., THETA]) - a[:, None, V] * np.sin(a[:, None, THETA])
+        rx, ry = np.clip(rx, -self.r_max, self.r_max), np.clip(ry, -self.r_max, self.r_max)
+        vx, vy = np.clip(vx, -self.v_max, self.v_max), np.clip(vy, -self.v_max, self.v_max)
+        return np.concatenate([obs[..., :N_CATEGORIES],
+                               np.stack([rx, ry, obs[..., THETA], vx, vy, obs[..., OMEGA]], axis=-1)],
+                              axis=-1).astype(np.float32)
+
+
 class VecFixedThrottle(VectorWrapper):
     """Vector version of FixedThrottle: actions (num_envs, 1) = turn command; throttle fixed."""
 

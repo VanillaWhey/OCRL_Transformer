@@ -21,24 +21,28 @@ import numpy as np
 from cleanrl_experiments.tag import policies
 from cleanrl_experiments.tag.tag_box_env import TagBoxVecEnv
 from cleanrl_experiments.tag.tag_env import TagVecEnv
-from cleanrl_experiments.tag.wrappers import VecAnchorFrame, VecFixedThrottle, VecKinematicFrame
+from cleanrl_experiments.tag.wrappers import VecAnchorFrame, VecComovingFrame, VecFixedThrottle, VecKinematicFrame
 
-# The 13 frames of the ablation: name -> (frame, anchor). Anchors are fixed objects: "distractor" is
+# The 13 frames of the ablation (+ the comoving frames, ORCA as on Atari): name -> (frame, anchor). Anchors are fixed objects: "distractor" is
 # always the first distractor (object id 2), "landmark" the first landmark.
 CONDITIONS = {
     "abs": ("absolute", None),
     "agent_rotated": ("rotated", "agent"),
     "agent_translated": ("translated", "agent"),
     "agent_kinematic": ("kinematic", "agent"),
+    "agent_comoving": ("comoving", "agent"),
     "goal_rotated": ("rotated", "goal"),
     "goal_translated": ("translated", "goal"),
     "goal_kinematic": ("kinematic", "goal"),
+    "goal_comoving": ("comoving", "goal"),
     "distractor_rotated": ("rotated", "distractor"),
     "distractor_translated": ("translated", "distractor"),
     "distractor_kinematic": ("kinematic", "distractor"),
+    "distractor_comoving": ("comoving", "distractor"),
     "landmark_rotated": ("rotated", "landmark"),
     "landmark_translated": ("translated", "landmark"),
     "landmark_kinematic": ("kinematic", "landmark"),
+    "landmark_comoving": ("comoving", "landmark"),
 }
 
 # Worlds of the report. "box" (= Box-main, the main results): walled box, 5 distractors, goals flee
@@ -110,6 +114,8 @@ def wrap(env, condition, fixed_throttle=None):
         env = VecAnchorFrame(env, anchor_id(anchor, env.n_npcs - 1), rotate=False)
     elif frame == "kinematic":
         env = VecKinematicFrame(env, anchor_id(anchor, env.n_npcs - 1))
+    elif frame == "comoving":
+        env = VecComovingFrame(env, anchor_id(anchor, env.n_npcs - 1))
     if fixed_throttle is not None:
         env = VecFixedThrottle(env, fixed_throttle)
     return env

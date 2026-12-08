@@ -23,7 +23,8 @@ def load_agent(model_path, device="cpu"):
     data = torch.load(model_path, map_location=device, weights_only=False)
     args = SimpleNamespace(**data["args"])
     world = args.env_id.split("/")[1].split("-v")[0]
-    condition = f"{args.player_name}_kinematic" if args.player_name else "abs"
+    # models from before --anchor-frame existed were all trained in the kinematic frame
+    condition = f"{args.player_name}_{getattr(args, 'anchor_frame', 'kinematic')}" if args.player_name else "abs"
     n_distractors = getattr(args, "num_distractors", None)
     if n_distractors is None:  # the world's default
         n_distractors = world_setting(world, "n_distractors")

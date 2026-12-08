@@ -139,6 +139,12 @@ class Args:
     # Wrapper
     player_name: str = ""
     """the name of the player category"""
+    anchor_frame: Literal["kinematic", "comoving", "rotated", "translated"] = "kinematic"
+    """Tag, with --player-name: how the objects are expressed relative to the anchor. kinematic (ORCA as in the
+    paper): co-moving and co-rotating (positions, headings and velocities relative to the anchor); comoving
+    (ORCA as on Atari): positions and velocities relative to the anchor in the world's axes, headings and
+    turn rates untouched (no rotation); rotated: positions and headings relative to the anchor, speeds
+    unchanged; translated: only the positions are relative to the anchor"""
     type_embedding: Literal[None, "one_hot"] = None
     """how the type is embedded into the object vector"""
     include_wh: bool = False
@@ -307,7 +313,7 @@ if __name__ == "__main__":
         num_obj_types = envs.get_attr("num_object_types", 0)[0]
     elif args.env_id.startswith("tag/"):
         world = args.env_id.split("/")[1].split("-v")[0]  # e.g. tag/box-v0 -> box
-        condition = f"{args.player_name}_kinematic" if args.player_name else "abs"
+        condition = f"{args.player_name}_{args.anchor_frame}" if args.player_name else "abs"
         env_kwargs = {} if args.num_distractors is None else {"n_distractors": args.num_distractors}
         envs = make_vec_env(world, condition, args.num_envs, seed=args.seed, **env_kwargs)
         envs = TagVecEnvAdapter(envs)
